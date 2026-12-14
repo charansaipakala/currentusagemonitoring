@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HostelWatt — Current Usage &amp; Switch Control</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Arial, sans-serif;
+      background: #0b1120;
+      color: #f1f5f9;
+      margin: 0;
+      padding: 18px;
+    }
+    .wrap { max-width: 920px; margin: auto; }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    h1 { margin: 0; font-size: 22px; }
+    .pill {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #94a3b8;
+    }
+    .alert-box {
+      padding: 14px 16px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+      font-weight: 600;
+      font-size: 15px;
+      line-height: 1.4;
+    }
+    .alert-ok {
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid #10b981;
+      color: #a7f3d0;
+    }
+    .alert-danger {
+      background: rgba(239, 68, 68, 0.2);
+      border: 1px solid #ef4444;
+      color: #fecaca;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.04em; }
+    .val { font-size: 22px; font-weight: 700; margin-top: 6px; }
+    .sub { font-size: 12px; color: #cbd5e1; margin-top: 4px; }
+    .switch-panel {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+    .sw-btn {
+      padding: 12px 20px;
+      border: none;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    .sw-btn:active { transform: scale(0.98); }
+    .sw-on { background: #16a34a; color: #ffffff; }
+    .sw-off { background: #334155; color: #e2e8f0; border: 1px solid #475569; }
+    .reset-btn {
+      margin-left: auto;
+      padding: 10px 14px;
+      border: 1px solid #3b82f6;
+      background: rgba(59, 130, 246, 0.15);
+      color: #93c5fd;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 14px;
+    }
+    .chart-card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .chart-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; color: #e2e8f0; }
+    canvas { max-height: 240px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <h1>HostelWatt — Current &amp; Switch Dashboard</h1>
+      <span class="pill" id="occPill">Occupancy: --</span>
+    </div>
+
+    <div id="alertBox" class="alert-box alert-ok">Connecting to Firebase Realtime Database...</div>
+
+    <div class="grid-4">
+      <div class="card">
+        <div class="label">Live Current</div>
+        <div class="val" id="liveCurrent">-- mA</div>
+        <div class="sub" id="livePower">Power: -- mW | -- V</div>
+      </div>
+      <div class="card">
+        <div class="label">Daily Current Usage</div>
+        <div class="val" id="dailyMah">-- mAh</div>
+        <div class="sub" id="dailyAh">0.000 Ah</div>
+      </div>
+      <div class="card">
+        <div class="label">Monthly Current Usage</div>
+        <div class="val" id="monthlyMah">-- mAh</div>
+        <div class="sub" id="monthlyAh">0.000 Ah</div>
+      </div>
+      <div class="card">
+        <div class="label">Auto-Cutoff Rule</div>
+        <div class="val">1.5 min</div>
+        <div class="sub">No motion → Alert &amp; OFF</div>
+      </div>
+    </div>
+
+    <div class="switch-panel">
+      <button id="btnRelay1" class="sw-off" onclick="toggleSwitch('relay1')">Switch 1 (Relay 1): OFF</button>
+      <button id="btnRelay2" class="sw-off" onclick="toggleSwitch('relay2')">Switch 2 (Relay 2): OFF</button>
+      <button class="reset-btn" onclick="resetDaily()">Reset Daily Usage</button>
+    </div>
+
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">Live Current Draw (mA)</div>
+        <canvas id="liveChart"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Daily vs. Monthly Current Usage (mAh)</div>
+        <canvas id="usageChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+    import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBGf4uOtCynCDHlxXlEmCYfXs6pLdegjTI",
+      authDomain: "currentusage-8c4cc.firebaseapp.com",
+      databaseURL: "https://currentusage-8c4cc-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "currentusage-8c4cc"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const rootRef = ref(db, "hostelwatt");
+
+    let state = { relay1: false, relay2: false };
+
+    const liveCtx = document.getElementById("liveChart").getContext("2d");
+    const liveChart = new Chart(liveCtx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [{
+          label: "Current (mA)",
+          data: [],
+          borderColor: "#38bdf8",
+          backgroundColor: "rgba(56, 189, 248, 0.15)",
+          fill: true,
+          tension: 0.3,
+          pointRadius: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        scales: {
+          x: { ticks: { color: "#94a3b8", maxTicksLimit: 6 }, grid: { color: "rgba(148,163,184,0.1)" } },
+          y: { beginAtZero: true, ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.1)" } }
+        },
+        plugins: { legend: { labels: { color: "#e2e8f0" } } }
+      }
+    });
+
+    const usageCtx = document.getElementById("usageChart").getContext("2d");
+    const usageChart = new Chart(usageCtx, {
+      type: "bar",
+      data: {
+        labels: ["Daily Usage (mAh)", "Monthly Usage (mAh)"],
+        datasets: [{
+          label: "Current Usage (mAh)",
+          data: [0, 0],
+          backgroundColor: ["#22c55e", "#6366f1"],
+          borderRadius: 8
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        scales: {
+          x: { ticks: { color: "#e2e8f0" }, grid: { display: false } },
+          y: { beginAtZero: true, ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.1)" } }
+        },
+        plugins: { legend: { display: false } }
+      }
+    });
+
+    onValue(rootRef, (snap) => {
+      const d = snap.val();
+      if (!d) return;
+      state = d;
+
+      const curMa = Number(d.current_ma || 0);
+      const pwrMw = Number(d.power_mw || 0);
+      const voltV = Number(d.voltage_v || 0);
+      const dailyMah = Number(d.daily_mah || 0);
+      const monthlyMah = Number(d.monthly_mah || 0);
+      const occupied = Boolean(d.occupied);
+      const isAlert = Boolean(d.alert || d.no_motion_alert);
+
+      document.getElementById("liveCurrent").textContent = `${curMa.toFixed(1)} mA`;
+      document.getElementById("livePower").textContent = `Power: ${pwrMw.toFixed(0)} mW | ${voltV.toFixed(2)} V`;
+      document.getElementById("dailyMah").textContent = `${dailyMah.toFixed(2)} mAh`;
+      document.getElementById("dailyAh").textContent = `${(dailyMah / 1000).toFixed(3)} Ah`;
+      document.getElementById("monthlyMah").textContent = `${monthlyMah.toFixed(2)} mAh`;
+      document.getElementById("monthlyAh").textContent = `${(monthlyMah / 1000).toFixed(3)} Ah`;
+      document.getElementById("occPill").textContent = `Occupancy: ${occupied ? "Occupied" : "No Motion"}`;
+
+      const alertBox = document.getElementById("alertBox");
+      if (isAlert) {
+        alertBox.className = "alert-box alert-danger";
+        alertBox.textContent = d.alert_msg || "ALERT: No motion for 1.5 minutes — switches turned OFF!";
+      } else {
+        alertBox.className = "alert-box alert-ok";
+        alertBox.textContent = d.alert_msg || "Normal operation — room active";
+      }
+
+      paintSwitch("btnRelay1", "Switch 1 (Relay 1)", Boolean(d.relay1));
+      paintSwitch("btnRelay2", "Switch 2 (Relay 2)", Boolean(d.relay2));
+
+      const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      liveChart.data.labels.push(timeLabel);
+      liveChart.data.datasets[0].data.push(Number(curMa.toFixed(2)));
+      if (liveChart.data.labels.length > 20) {
+        liveChart.data.labels.shift();
+        liveChart.data.datasets[0].data.shift();
+      }
+      liveChart.update();
+
+      usageChart.data.datasets[0].data = [Number(dailyMah.toFixed(2)), Number(monthlyMah.toFixed(2))];
+      usageChart.update();
+    });
+
+    function paintSwitch(id, name, isOn) {
+      const el = document.getElementById(id);
+      el.textContent = `${name}: ${isOn ? "ON" : "OFF"}`;
+      el.className = `sw-btn ${isOn ? "sw-on" : "sw-off"}`;
+    }
+
+    window.toggleSwitch = async function (field) {
+      const nextState = !Boolean(state[field]);
+      await set(ref(db, `hostelwatt/${field}`), nextState);
+    };
+
+    window.resetDaily = async function () {
+      await set(ref(db, "hostelwatt/daily_mah"), 0);
+    };
+  </script>
+</body>
+</html>
